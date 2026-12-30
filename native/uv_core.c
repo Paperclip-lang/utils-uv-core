@@ -7,7 +7,9 @@
 #include <uv.h>
 #include "paper_external.h"
 
-#ifdef _WIN32
+#if defined(PAPER_UV_STATIC)
+#define UV_CORE_API
+#elif defined(_WIN32)
 #define UV_CORE_API __declspec(dllexport)
 #else
 #define UV_CORE_API __attribute__((visibility("default")))

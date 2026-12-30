@@ -8,6 +8,8 @@ Use Paper 0.5.0, Git, CMake 3.20 or newer, and a C11 toolchain. The first CMake 
 
 The bridge links libuv statically. Applications load the shared bridge and its exported functions, so they need only one bridge for all packages sharing a context. Stage the bridge and licenses for distribution with `cmake --install build --component bridge --prefix build/runtime`. Paperclip installs the module sources. Build the native bridge separately and place it in the application's working directory.
 
+For an application with the bridge built into its executable, stage the static archives with `cmake --install build --component static --prefix build/static`. A Paper compiler with `--static-ffi` can link those archives using the same Paper sources. See the [network example build instructions](https://github.com/Paperclip-lang/network-uv#build-one-executable).
+
 Build with Ninja on Linux.
 
 ```sh
