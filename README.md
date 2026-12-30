@@ -51,6 +51,6 @@ The echo example drives libuv and dispatches Paper events on one OS thread. The 
 
 ## Async bridge
 
-`@utils/uv-core/async` uses Paper's external-operation ABI. It requires a compiler with the `externalTask` intrinsic. The original loop API remains available to Paper 0.5.0. The runtime drives the loop directly when waiting for I/O and wakes it for Paper timers and worker completions. All pending operations in an executor must use the same `UvContext`. Use the executor to drive that context while it has pending async operations.
+`@utils/uv-core/async` uses the external-operation ABI in Paper 0.6.0. The original loop API remains available to Paper 0.5.0. The runtime drives the loop directly when waiting for I/O and wakes it for Paper timers and worker completions. All pending operations in an executor must use the same `UvContext`. Use the executor to drive that context while it has pending async operations.
 
 The async bridge permits one operation per TCP handle at a time. Cancelling a pending accept releases its waiter while leaving the listener open. Cancelling a pending read or write closes the connection. An accept result closes its connection if dropped before `takeConnection()`. Move an accept result to transfer it to another function.
