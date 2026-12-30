@@ -1,0 +1,4 @@
+{
+    global: paper_uv_*;
+    local: *;
+};

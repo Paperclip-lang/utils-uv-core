@@ -20,7 +20,9 @@ target_compile_features(paper_uv_core_static PRIVATE c_std_11)
 target_compile_definitions(paper_uv_core_static PRIVATE PAPER_UV_STATIC)
 target_link_libraries(paper_uv_core_static PRIVATE uv_a)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    target_link_options(paper_uv_core PRIVATE "LINKER:--exclude-libs,ALL")
+    set(uv_core_exports "${CMAKE_CURRENT_SOURCE_DIR}/native/exports.map")
+    target_link_options(paper_uv_core PRIVATE "LINKER:--version-script=${uv_core_exports}")
+    set_property(TARGET paper_uv_core APPEND PROPERTY LINK_DEPENDS "${uv_core_exports}")
 endif()
 set_target_properties(paper_uv_core PROPERTIES
     PREFIX ""

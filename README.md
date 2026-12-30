@@ -2,11 +2,17 @@
 
 This package provides one libuv event loop that Paper modules can share. An application creates a `UvContext` and passes it to the modules using the loop. The prototype exposes loopback TCP listeners and byte-oriented reads and writes. It builds against [libuv 1.53.0](https://github.com/libuv/libuv/releases/tag/v1.53.0).
 
+## Prebuilt libraries
+
+The package includes the shared bridge and static archives under [`prebuilt/`](prebuilt). Choose `windows-x64` for LLVM-MinGW with UCRT or `linux-x64` for glibc 2.28 and newer.
+
+For dynamic linking, copy `paper_uv_core.so` from the target directory to the application's working directory. For a single application executable, pass `libpaper_uv_core_static.a` and `libuv.a` from the same directory to the [static build](https://github.com/Paperclip-lang/network-uv#build-one-executable).
+
 ## Build and run
 
 Use Paper 0.5.0, Git, CMake 3.20 or newer, and a C11 toolchain. The first CMake build fetches the pinned libuv source. The bridge is named `paper_uv_core.so` on both platforms. On Windows the file is a DLL. The current Paper FFI resolves the bridge relative to the program's working directory.
 
-The bridge links libuv statically. Applications load the shared bridge and its exported functions, so they need only one bridge for all packages sharing a context. Stage the bridge and licenses for distribution with `cmake --install build --component bridge --prefix build/runtime`. Paperclip installs the module sources. Build the native bridge separately and place it in the application's working directory.
+The bridge links libuv statically. Applications load the shared bridge and its exported functions, so they need only one bridge for all packages sharing a context. Stage a locally built bridge and licenses with `cmake --install build --component bridge --prefix build/runtime`.
 
 For an application with the bridge built into its executable, stage the static archives with `cmake --install build --component static --prefix build/static`. A Paper compiler with `--static-ffi` can link those archives using the same Paper sources. See the [network example build instructions](https://github.com/Paperclip-lang/network-uv#build-one-executable).
 
