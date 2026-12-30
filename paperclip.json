@@ -7,7 +7,8 @@
   "repository": "https://github.com/Paperclip-lang/utils-uv-core",
   "main": "./src/uv_core.paper",
   "exports": {
-    ".": "./src/uv_core.paper"
+    ".": "./src/uv_core.paper",
+    "./async": "./src/async.paper"
   },
   "files": ["src", "native", "examples", "CMakeLists.txt", "README.md", "LICENSE"],
   "engines": {
