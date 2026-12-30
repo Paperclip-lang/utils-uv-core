@@ -6,6 +6,8 @@ This package provides one libuv event loop that Paper modules can share. An appl
 
 Use Paper 0.5.0, Git, CMake 3.20 or newer, and a C11 toolchain. The first CMake build fetches the pinned libuv source. The bridge is named `paper_uv_core.so` on both platforms. On Windows the file is a DLL. The current Paper FFI resolves the bridge relative to the program's working directory.
 
+The bridge links libuv statically. Applications load the shared bridge and its exported functions, so they need only one bridge for all packages sharing a context. Stage the bridge and licenses for distribution with `cmake --install build --component bridge --prefix build/runtime`. Paperclip installs the module sources. Build the native bridge separately and place it in the application's working directory.
+
 Build with Ninja on Linux.
 
 ```sh
@@ -26,6 +28,8 @@ try { .\echo.exe } finally { Pop-Location }
 ```
 
 The server prints its assigned port and echoes raw bytes sent to `127.0.0.1` on that port. Run `node --test tests/echo.test.mjs` after building to exercise two clients. The test keeps the first connection open and idle, sends binary data larger than a single read through the second connection, then uses the first connection again. The server closes its context and exits after both clients disconnect in test mode.
+
+The echo example also calls the platform's C library function `fflush(NULL)` to flush the printed port when stdout is a pipe. The Windows and Linux declarations refer to the same function in their respective system C libraries.
 
 ## Context and TCP lifecycle
 

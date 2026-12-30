@@ -23,3 +23,11 @@ set_target_properties(paper_uv_core PROPERTIES
     SUFFIX ".so"
     C_VISIBILITY_PRESET hidden
 )
+
+install(TARGETS paper_uv_core
+    LIBRARY DESTINATION . COMPONENT bridge
+    RUNTIME DESTINATION . COMPONENT bridge
+)
+install(FILES LICENSE DESTINATION . COMPONENT bridge)
+install(FILES "${libuv_SOURCE_DIR}/LICENSE" DESTINATION . RENAME LICENSE-libuv COMPONENT bridge)
+install(FILES "${libuv_SOURCE_DIR}/LICENSE-extra" DESTINATION . RENAME LICENSE-libuv-extra COMPONENT bridge)
