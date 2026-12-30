@@ -18,6 +18,21 @@ function openContext(): i32 {
     unsafe { return nativeCreate(); }
 }
 
+export function writeTcpBytes(id: i32, handle: i32, bytes: u8[]): i32 {
+    unsafe {
+        const status = nativeWriteBegin(id, handle, bytes.length as u64);
+        if (status < 0) return status;
+        for (let offset: usize = 0; offset < bytes.length; offset++) {
+            nativeWriteByte(id, handle, bytes[offset]);
+        }
+        return nativeWriteEnd(id, handle);
+    }
+}
+
+export function closeTcpHandle(id: i32, handle: i32): i32 {
+    unsafe { return nativeCloseTcp(id, handle); }
+}
+
 export class UvEvent {
     kind: i32;
     handle: i32;
@@ -42,6 +57,8 @@ export class UvContext {
         if (this.id < 0) return this.id;
         return 0;
     }
+
+    handle(): i32 { return this.id; }
 
     close(): i32 {
         unsafe { return nativeClose(this.id); }
@@ -81,17 +98,10 @@ export class UvContext {
     }
 
     writeTcp(handle: i32, bytes: u8[]): i32 {
-        unsafe {
-            const status = nativeWriteBegin(this.id, handle, bytes.length as u64);
-            if (status < 0) return status;
-            for (let offset: usize = 0; offset < bytes.length; offset++) {
-                nativeWriteByte(this.id, handle, bytes[offset]);
-            }
-            return nativeWriteEnd(this.id, handle);
-        }
+        return writeTcpBytes(this.id, handle, bytes);
     }
 
     closeTcp(handle: i32): i32 {
-        unsafe { return nativeCloseTcp(this.id, handle); }
+        return closeTcpHandle(this.id, handle);
     }
 }

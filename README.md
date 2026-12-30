@@ -8,6 +8,8 @@ Use Paper 0.5.0, Git, CMake 3.20 or newer, and a C11 toolchain. The first CMake 
 
 The bridge links libuv statically. Applications load the shared bridge and its exported functions, so they need only one bridge for all packages sharing a context. Stage the bridge and licenses for distribution with `cmake --install build --component bridge --prefix build/runtime`. Paperclip installs the module sources. Build the native bridge separately and place it in the application's working directory.
 
+For an application with the bridge built into its executable, stage the static archives with `cmake --install build --component static --prefix build/static`. A Paper compiler with `--static-ffi` can link those archives using the same Paper sources. See the [network example build instructions](https://github.com/Paperclip-lang/network-uv#build-one-executable).
+
 Build with Ninja on Linux.
 
 ```sh
@@ -39,4 +41,10 @@ The echo example also calls the platform's C library function `fflush(NULL)` to 
 - `readTcp(handle)` arms one read of up to 16 KiB. A data event owns its bytes. `writeTcp(handle, bytes)` accepts 1–16 KiB and copies them into the bridge until the write completes. Wait for the corresponding event before starting the next read or write on that connection.
 - Use `closeTcp(handle)` after an end event or connection error. Explicitly call `close()` when the application is finished with the context. It closes the remaining sockets and drains their close callbacks. Copies of the Paper context refer to the same loop and become unusable after it closes.
 
-The echo example drives libuv and dispatches Paper events on one OS thread. The context belongs to the thread that created it. This version exposes explicit loop stepping. Paper's `await` integration will require a runtime interface for external completions.
+The echo example drives libuv and dispatches Paper events on one OS thread. The context belongs to the thread that created it.
+
+## Async bridge
+
+`@utils/uv-core/async` uses Paper's external-operation ABI. It requires a compiler with the `externalTask` intrinsic. The original loop API remains available to Paper 0.5.0. The runtime drives the loop directly when waiting for I/O and wakes it for Paper timers and worker completions. All pending operations in an executor must use the same `UvContext`. Use the executor to drive that context while it has pending async operations.
+
+The async bridge permits one operation per TCP handle at a time. Cancelling a pending accept releases its waiter while leaving the listener open. Cancelling a pending read or write closes the connection. An accept result closes its connection if dropped before `takeConnection()`. Move an accept result to transfer it to another function.

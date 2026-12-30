@@ -1,0 +1,72 @@
+import { closeTcpHandle, writeTcpBytes } from "./uv_core";
+
+extern function submit(context: i32, handle: i32, kind: i32, status: i32): usize from "./paper_uv_core.so" as "paper_uv_submit";
+extern function resultField(result: usize, field: i32): i32 from "./paper_uv_core.so" as "paper_uv_result_field";
+extern function resultByte(result: usize, offset: i32): u8 from "./paper_uv_core.so" as "paper_uv_result_byte";
+extern function releaseResult(result: usize): void from "./paper_uv_core.so" as "paper_uv_result_release";
+
+export class UvAsyncEvent {
+    kind: i32;
+    status: i32;
+    bytes: u8[];
+    private context: i32;
+    private accepted: i32;
+
+    constructor(context: i32, kind: i32, status: i32, handle: i32, move bytes: u8[]) {
+        this.context = context;
+        this.kind = kind;
+        this.status = status;
+        this.bytes = move bytes;
+        this.accepted = 0;
+        if (kind == 1) this.accepted = handle;
+    }
+
+    takeConnection(): i32 {
+        const handle = this.accepted;
+        this.accepted = 0;
+        return handle;
+    }
+
+    isEnd(): bool { return this.kind == 4; }
+
+    drop(): void {
+        if (this.accepted > 0) closeTcpHandle(this.context, this.accepted);
+    }
+}
+
+function takeEvent(context: i32, result: usize): UvAsyncEvent {
+    const bytes: u8[] = [];
+    unsafe {
+        const kind = resultField(result, 0);
+        const handle = resultField(result, 1);
+        const status = resultField(result, 2);
+        const size = resultField(result, 3);
+        for (let offset: i32 = 0; offset < size; offset++) {
+            bytes.push(resultByte(result, offset));
+        }
+        releaseResult(result);
+        return new UvAsyncEvent(context, kind, status, handle, move bytes);
+    }
+}
+
+export async function awaitAccept(context: i32, listener: i32): UvAsyncEvent {
+    unsafe {
+        const result = await externalTask(submit(context, listener, 1, 0));
+        return takeEvent(context, result);
+    }
+}
+
+export async function awaitRead(context: i32, socket: i32): UvAsyncEvent {
+    unsafe {
+        const result = await externalTask(submit(context, socket, 2, 0));
+        return takeEvent(context, result);
+    }
+}
+
+export async function awaitWrite(context: i32, socket: i32, move bytes: u8[]): UvAsyncEvent {
+    const status = writeTcpBytes(context, socket, bytes);
+    unsafe {
+        const result = await externalTask(submit(context, socket, 3, status));
+        return takeEvent(context, result);
+    }
+}
