@@ -1,0 +1,38 @@
+# @utils/uv-core
+
+This package provides one libuv event loop that Paper modules can share. An application creates a `UvContext` and passes it to the modules using the loop. The prototype exposes loopback TCP listeners and byte-oriented reads and writes. It builds against [libuv 1.53.0](https://github.com/libuv/libuv/releases/tag/v1.53.0).
+
+## Build and run
+
+Use Paper 0.5.0, Git, CMake 3.20 or newer, and a C11 toolchain. The first CMake build fetches the pinned libuv source. The bridge is named `paper_uv_core.so` on both platforms. On Windows the file is a DLL. The current Paper FFI resolves the bridge relative to the program's working directory.
+
+Build with Ninja on Linux.
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+paper build examples/echo.paper -O2 -o build/echo
+(cd build && ./echo)
+```
+
+On Windows, use Ninja and LLVM-MinGW. Set `PAPER_CLANG` to the absolute path of `x86_64-w64-mingw32-clang.exe` before building.
+
+```powershell
+cmake -S . -B build -G Ninja "-DCMAKE_C_COMPILER=$env:PAPER_CLANG" -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+paper build examples/echo.paper -O2 -o build/echo.exe
+Push-Location build
+try { .\echo.exe } finally { Pop-Location }
+```
+
+The server prints its assigned port and echoes raw bytes sent to `127.0.0.1` on that port. Run `node --test tests/echo.test.mjs` after building to exercise two clients. The test keeps the first connection open and idle, sends binary data larger than a single read through the second connection, then uses the first connection again. The server closes its context and exits after both clients disconnect in test mode.
+
+## Context and TCP lifecycle
+
+- Check `openStatus()` after creating a `UvContext`. Negative values returned by operations are libuv status codes.
+- `wait()` runs one loop iteration and can wait for I/O when the event queue is empty. `poll()` runs without waiting. Drain events with `nextEvent()` until `event.kind == 0`. A negative `event.status` with kind zero signals a context error.
+- `listenTcp(0)` returns a listener handle. Use `tcpPort(listener)` to read the assigned port. An accept event carries the new connection handle in `event.handle`.
+- `readTcp(handle)` arms one read of up to 16 KiB. A data event owns its bytes. `writeTcp(handle, bytes)` accepts 1–16 KiB and copies them into the bridge until the write completes. Wait for the corresponding event before starting the next read or write on that connection.
+- Use `closeTcp(handle)` after an end event or connection error. Explicitly call `close()` when the application is finished with the context. It closes the remaining sockets and drains their close callbacks. Copies of the Paper context refer to the same loop and become unusable after it closes.
+
+The echo example drives libuv and dispatches Paper events on one OS thread. The context belongs to the thread that created it. This version exposes explicit loop stepping. Paper's `await` integration will require a runtime interface for external completions.

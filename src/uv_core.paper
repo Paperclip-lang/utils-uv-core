@@ -1,0 +1,97 @@
+extern function nativeCreate(): i32 from "./paper_uv_core.so" as "paper_uv_context_create";
+extern function nativeClose(id: i32): i32 from "./paper_uv_core.so" as "paper_uv_context_close";
+extern function nativeRun(id: i32, wait: i32): i32 from "./paper_uv_core.so" as "paper_uv_run";
+extern function nativeNext(id: i32): i32 from "./paper_uv_core.so" as "paper_uv_next";
+extern function nativeEventSocket(id: i32): i32 from "./paper_uv_core.so" as "paper_uv_event_socket";
+extern function nativeEventStatus(id: i32): i32 from "./paper_uv_core.so" as "paper_uv_event_status";
+extern function nativeEventSize(id: i32): i32 from "./paper_uv_core.so" as "paper_uv_event_size";
+extern function nativeEventByte(id: i32, offset: i32): u8 from "./paper_uv_core.so" as "paper_uv_event_byte";
+extern function nativeListen(id: i32, port: u16): i32 from "./paper_uv_core.so" as "paper_uv_tcp_listen";
+extern function nativePort(id: i32, handle: i32): i32 from "./paper_uv_core.so" as "paper_uv_tcp_port";
+extern function nativeRead(id: i32, handle: i32): i32 from "./paper_uv_core.so" as "paper_uv_tcp_read";
+extern function nativeWriteBegin(id: i32, handle: i32, size: u64): i32 from "./paper_uv_core.so" as "paper_uv_tcp_write_begin";
+extern function nativeWriteByte(id: i32, handle: i32, byte: u8): void from "./paper_uv_core.so" as "paper_uv_tcp_write_byte";
+extern function nativeWriteEnd(id: i32, handle: i32): i32 from "./paper_uv_core.so" as "paper_uv_tcp_write_end";
+extern function nativeCloseTcp(id: i32, handle: i32): i32 from "./paper_uv_core.so" as "paper_uv_tcp_close";
+
+function openContext(): i32 {
+    unsafe { return nativeCreate(); }
+}
+
+export class UvEvent {
+    kind: i32;
+    handle: i32;
+    status: i32;
+    bytes: u8[];
+
+    isAccept(): bool { return this.kind == 1; }
+    isData(): bool { return this.kind == 2; }
+    isWrite(): bool { return this.kind == 3; }
+    isEnd(): bool { return this.kind == 4; }
+    isError(): bool { return this.kind == 5; }
+}
+
+export class UvContext {
+    private id: i32;
+
+    constructor() {
+        this.id = openContext();
+    }
+
+    openStatus(): i32 {
+        if (this.id < 0) return this.id;
+        return 0;
+    }
+
+    close(): i32 {
+        unsafe { return nativeClose(this.id); }
+    }
+
+    poll(): i32 {
+        unsafe { return nativeRun(this.id, 0); }
+    }
+
+    wait(): i32 {
+        unsafe { return nativeRun(this.id, 1); }
+    }
+
+    nextEvent(): UvEvent {
+        const bytes: u8[] = [];
+        unsafe {
+            const kind = nativeNext(this.id);
+            if (kind <= 0) return new UvEvent(0, 0, kind, move bytes);
+            const size = nativeEventSize(this.id);
+            for (let offset: i32 = 0; offset < size; offset++) {
+                bytes.push(nativeEventByte(this.id, offset));
+            }
+            return new UvEvent(kind, nativeEventSocket(this.id), nativeEventStatus(this.id), move bytes);
+        }
+    }
+
+    listenTcp(port: u16): i32 {
+        unsafe { return nativeListen(this.id, port); }
+    }
+
+    tcpPort(handle: i32): i32 {
+        unsafe { return nativePort(this.id, handle); }
+    }
+
+    readTcp(handle: i32): i32 {
+        unsafe { return nativeRead(this.id, handle); }
+    }
+
+    writeTcp(handle: i32, bytes: u8[]): i32 {
+        unsafe {
+            const status = nativeWriteBegin(this.id, handle, bytes.length as u64);
+            if (status < 0) return status;
+            for (let offset: usize = 0; offset < bytes.length; offset++) {
+                nativeWriteByte(this.id, handle, bytes[offset]);
+            }
+            return nativeWriteEnd(this.id, handle);
+        }
+    }
+
+    closeTcp(handle: i32): i32 {
+        unsafe { return nativeCloseTcp(this.id, handle); }
+    }
+}

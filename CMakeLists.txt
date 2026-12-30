@@ -1,0 +1,25 @@
+cmake_minimum_required(VERSION 3.20)
+project(paper_uv_core LANGUAGES C)
+
+include(FetchContent)
+set(LIBUV_BUILD_SHARED OFF CACHE BOOL "" FORCE)
+set(LIBUV_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(LIBUV_BUILD_BENCH OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(libuv
+    GIT_REPOSITORY https://github.com/libuv/libuv.git
+    GIT_TAG 840404ce8ba7cc0204be52389a6cfff9f2c90fb6
+)
+FetchContent_MakeAvailable(libuv)
+set_property(TARGET uv_a PROPERTY POSITION_INDEPENDENT_CODE ON)
+
+add_library(paper_uv_core SHARED native/uv_core.c)
+target_compile_features(paper_uv_core PRIVATE c_std_11)
+target_link_libraries(paper_uv_core PRIVATE uv_a)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_link_options(paper_uv_core PRIVATE "LINKER:--exclude-libs,ALL")
+endif()
+set_target_properties(paper_uv_core PROPERTIES
+    PREFIX ""
+    SUFFIX ".so"
+    C_VISIBILITY_PRESET hidden
+)
