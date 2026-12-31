@@ -1,6 +1,6 @@
 # @utils/uv-core
 
-This package provides one libuv event loop that Paper modules can share. An application creates a `UvContext` and passes it to the modules using the loop. The prototype exposes loopback TCP listeners and byte-oriented reads and writes. It builds against [libuv 1.53.0](https://github.com/libuv/libuv/releases/tag/v1.53.0).
+This package provides one libuv event loop that Paper modules can share. An application creates a `UvContext` and passes it to the modules using the loop. The bridge exposes TCP listeners and byte-oriented reads and writes. It builds against [libuv 1.53.0](https://github.com/libuv/libuv/releases/tag/v1.53.0).
 
 ## Prebuilt libraries
 
@@ -43,7 +43,7 @@ The echo example also calls the platform's C library function `fflush(NULL)` to 
 
 - Check `openStatus()` after creating a `UvContext`. Negative values returned by operations are libuv status codes.
 - `wait()` runs one loop iteration and can wait for I/O when the event queue is empty. `poll()` runs without waiting. Drain events with `nextEvent()` until `event.kind == 0`. A negative `event.status` with kind zero signals a context error.
-- `listenTcp(0)` returns a listener handle. Use `tcpPort(listener)` to read the assigned port. An accept event carries the new connection handle in `event.handle`.
+- `listenTcp(0)` returns a loopback listener handle. The optional second argument selects an IPv4 address, IPv6 address or hostname. Hostnames resolve synchronously at bind time. Use `tcpPort(listener)` to read the assigned port. An accept event carries the new connection handle in `event.handle`.
 - `readTcp(handle)` arms one read of up to 16 KiB. A data event owns its bytes. `writeTcp(handle, bytes)` accepts 1–16 KiB and copies them into the bridge until the write completes. Wait for the corresponding event before starting the next read or write on that connection.
 - Use `closeTcp(handle)` after an end event or connection error. Explicitly call `close()` when the application is finished with the context. It closes the remaining sockets and drains their close callbacks. Copies of the Paper context refer to the same loop and become unusable after it closes.
 

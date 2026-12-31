@@ -7,8 +7,12 @@ extern function nativeEventStatus(id: i32): i32 from "./paper_uv_core.so" as "pa
 extern function nativeEventSize(id: i32): i32 from "./paper_uv_core.so" as "paper_uv_event_size";
 extern function nativeEventByte(id: i32, offset: i32): u8 from "./paper_uv_core.so" as "paper_uv_event_byte";
 extern function nativeListen(id: i32, port: u16): i32 from "./paper_uv_core.so" as "paper_uv_tcp_listen";
+extern function nativeHostStart(id: i32): i32 from "./paper_uv_core.so" as "paper_uv_tcp_host_start";
+extern function nativeHostByte(id: i32, byte: u8): i32 from "./paper_uv_core.so" as "paper_uv_tcp_host_byte";
+extern function nativeListenHost(id: i32, port: u16): i32 from "./paper_uv_core.so" as "paper_uv_tcp_listen_host";
 extern function nativePort(id: i32, handle: i32): i32 from "./paper_uv_core.so" as "paper_uv_tcp_port";
 extern function nativeRead(id: i32, handle: i32): i32 from "./paper_uv_core.so" as "paper_uv_tcp_read";
+extern function nativeInterruptRead(id: i32, handle: i32): i32 from "./paper_uv_core.so" as "paper_uv_tcp_interrupt_read";
 extern function nativeWriteBegin(id: i32, handle: i32, size: u64): i32 from "./paper_uv_core.so" as "paper_uv_tcp_write_begin";
 extern function nativeWriteByte(id: i32, handle: i32, byte: u8): void from "./paper_uv_core.so" as "paper_uv_tcp_write_byte";
 extern function nativeWriteEnd(id: i32, handle: i32): i32 from "./paper_uv_core.so" as "paper_uv_tcp_write_end";
@@ -31,6 +35,10 @@ export function writeTcpBytes(id: i32, handle: i32, bytes: u8[]): i32 {
 
 export function closeTcpHandle(id: i32, handle: i32): i32 {
     unsafe { return nativeCloseTcp(id, handle); }
+}
+
+export function interruptTcpRead(id: i32, handle: i32): i32 {
+    unsafe { return nativeInterruptRead(id, handle); }
 }
 
 export class UvEvent {
@@ -87,6 +95,18 @@ export class UvContext {
 
     listenTcp(port: u16): i32 {
         unsafe { return nativeListen(this.id, port); }
+    }
+
+    listenTcp(port: u16, host: string): i32 {
+        unsafe {
+            const started = nativeHostStart(this.id);
+            if (started < 0) return started;
+            for (let index: usize = 0; index < host.length; index++) {
+                const status = nativeHostByte(this.id, host[index]);
+                if (status < 0) return status;
+            }
+            return nativeListenHost(this.id, port);
+        }
     }
 
     tcpPort(handle: i32): i32 {

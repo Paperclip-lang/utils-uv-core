@@ -48,6 +48,7 @@ struct Socket {
     enum SocketState state;
     int32_t write_size;
     int32_t staged;
+    int read_interrupted;
     char bytes[BUFFER_SIZE];
 };
 
@@ -63,6 +64,8 @@ struct Context {
     int32_t event_status;
     int32_t event_size;
     char event_bytes[BUFFER_SIZE];
+    char listen_host[254];
+    size_t listen_host_length;
     PaperExternalDriver driver;
     uv_timer_t deadline;
     uv_async_t wake;
@@ -71,6 +74,7 @@ struct Context {
     int wake_initialized;
     int closing;
     size_t pending;
+    size_t closed_waiters;
     size_t operation_refs;
 };
 
@@ -180,6 +184,7 @@ static void close_socket(Socket *socket) {
         }
     }
     if (socket->waiter) {
+        socket->context->closed_waiters++;
         socket->waiter->socket = NULL;
         socket->waiter->result.kind = EVENT_ERROR;
         socket->waiter->result.status = UV_ECANCELED;
@@ -313,18 +318,13 @@ UV_CORE_API uint8_t paper_uv_event_byte(int32_t id, int32_t offset) {
     return (uint8_t) context->event_bytes[offset];
 }
 
-UV_CORE_API int32_t paper_uv_tcp_listen(int32_t id, uint16_t port) {
-    Context *context = find_context(id);
-    if (!context) return UV_EBADF;
+static int32_t listen_address(Context *context, const struct sockaddr *address) {
     if (context->socket_count >= SOCKET_LIMIT) return UV_ENOSPC;
-    struct sockaddr_in address;
-    int status = uv_ip4_addr("127.0.0.1", port, &address);
-    if (status < 0) return status;
     Socket *socket = NULL;
-    status = new_socket(context, &socket);
+    int status = new_socket(context, &socket);
     if (status < 0) return status;
     socket->state = LISTENER;
-    status = uv_tcp_bind(&socket->tcp, (const struct sockaddr *) &address, 0);
+    status = uv_tcp_bind(&socket->tcp, address, 0);
     if (status == 0) status = uv_listen((uv_stream_t *) &socket->tcp, 128, on_connection);
     if (status < 0) {
         close_socket(socket);
@@ -333,22 +333,108 @@ UV_CORE_API int32_t paper_uv_tcp_listen(int32_t id, uint16_t port) {
     return socket->id;
 }
 
+UV_CORE_API int32_t paper_uv_tcp_listen(int32_t id, uint16_t port) {
+    Context *context = find_context(id);
+    if (!context) return UV_EBADF;
+    struct sockaddr_in address;
+    int status = uv_ip4_addr("127.0.0.1", port, &address);
+    if (status < 0) return status;
+    return listen_address(context, (const struct sockaddr *) &address);
+}
+
+UV_CORE_API int32_t paper_uv_tcp_host_start(int32_t id) {
+    Context *context = find_context(id);
+    if (!context) return UV_EBADF;
+    context->listen_host_length = 0;
+    return 0;
+}
+
+UV_CORE_API int32_t paper_uv_tcp_host_byte(int32_t id, uint8_t byte) {
+    Context *context = find_context(id);
+    if (!context) return UV_EBADF;
+    if (byte <= 32 || byte >= 127 || context->listen_host_length >= sizeof(context->listen_host) - 1) {
+        return UV_EINVAL;
+    }
+    context->listen_host[context->listen_host_length++] = (char) byte;
+    return 0;
+}
+
+UV_CORE_API int32_t paper_uv_tcp_listen_host(int32_t id, uint16_t port) {
+    Context *context = find_context(id);
+    if (!context) return UV_EBADF;
+    if (!context->listen_host_length) return UV_EINVAL;
+    context->listen_host[context->listen_host_length] = '\0';
+    context->listen_host_length = 0;
+    const char *host = context->listen_host;
+    struct sockaddr_in ipv4;
+    struct sockaddr_in6 ipv6;
+    if (uv_ip4_addr(host, port, &ipv4) == 0) {
+        return listen_address(context, (const struct sockaddr *) &ipv4);
+    }
+    if (uv_ip6_addr(host, port, &ipv6) == 0) {
+        return listen_address(context, (const struct sockaddr *) &ipv6);
+    }
+
+    struct addrinfo hints = {0};
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    uv_getaddrinfo_t lookup;
+    int status = uv_getaddrinfo(&context->loop, &lookup, NULL, host, NULL, &hints);
+    if (status < 0) return status;
+    status = UV_EADDRNOTAVAIL;
+    for (const struct addrinfo *address = lookup.addrinfo; address; address = address->ai_next) {
+        if (address->ai_family == AF_INET) {
+            memcpy(&ipv4, address->ai_addr, sizeof(ipv4));
+            ipv4.sin_port = htons(port);
+            status = listen_address(context, (const struct sockaddr *) &ipv4);
+        } else if (address->ai_family == AF_INET6) {
+            memcpy(&ipv6, address->ai_addr, sizeof(ipv6));
+            ipv6.sin6_port = htons(port);
+            status = listen_address(context, (const struct sockaddr *) &ipv6);
+        }
+        if (status > 0) break;
+    }
+    uv_freeaddrinfo(lookup.addrinfo);
+    return status;
+}
+
 UV_CORE_API int32_t paper_uv_tcp_port(int32_t id, int32_t handle) {
     Socket *socket = find_socket(find_context(id), handle);
     if (!socket || socket->state != LISTENER) return UV_EBADF;
-    struct sockaddr_in address;
+    struct sockaddr_storage address;
     int length = sizeof(address);
     int status = uv_tcp_getsockname(&socket->tcp, (struct sockaddr *) &address, &length);
-    return status < 0 ? status : ntohs(address.sin_port);
+    if (status < 0) return status;
+    if (address.ss_family == AF_INET) return ntohs(((const struct sockaddr_in *) &address)->sin_port);
+    if (address.ss_family == AF_INET6) return ntohs(((const struct sockaddr_in6 *) &address)->sin6_port);
+    return UV_EAFNOSUPPORT;
 }
 
 UV_CORE_API int32_t paper_uv_tcp_read(int32_t id, int32_t handle) {
     Socket *socket = find_socket(find_context(id), handle);
     if (!socket) return UV_EBADF;
     if (socket->state != IDLE || socket->event.kind) return UV_EBUSY;
+    if (socket->read_interrupted) {
+        socket->read_interrupted = 0;
+        return UV_ETIMEDOUT;
+    }
     int status = uv_read_start((uv_stream_t *) &socket->tcp, on_alloc, on_read);
     if (status == 0) socket->state = READING;
     return status;
+}
+
+UV_CORE_API int32_t paper_uv_tcp_interrupt_read(int32_t id, int32_t handle) {
+    Socket *socket = find_socket(find_context(id), handle);
+    if (!socket) return UV_EBADF;
+    if (socket->state != READING) {
+        socket->read_interrupted = 1;
+        return 0;
+    }
+    int status = uv_read_stop((uv_stream_t *) &socket->tcp);
+    if (status < 0) return status;
+    socket->state = IDLE;
+    tcp_event(socket, EVENT_ERROR, UV_ETIMEDOUT, 0);
+    return 0;
 }
 
 UV_CORE_API int32_t paper_uv_tcp_write_begin(int32_t id, int32_t handle, uint64_t size) {
@@ -391,6 +477,20 @@ UV_CORE_API int32_t paper_uv_tcp_close(int32_t id, int32_t handle) {
 static void deadline_reached(uv_timer_t *timer) { (void) timer; }
 static void wake_received(uv_async_t *wake) { (void) wake; }
 
+static int matches_waiter(const Event *event, const Operation *operation) {
+    return event->source == operation->socket->id &&
+           (event->kind == operation->expected || event->kind == EVENT_ERROR || event->kind == EVENT_END);
+}
+
+static int has_ready_waiter(Context *context) {
+    if (context->closed_waiters) return 1;
+    for (const Event *event = context->event_head; event; event = event->next) {
+        Socket *socket = find_socket(context, event->source);
+        if (socket && socket->waiter && matches_waiter(event, socket->waiter)) return 1;
+    }
+    return 0;
+}
+
 static void drive(void *state, uint64_t timeout) {
     Context *context = state;
     if (context->closing) return;
@@ -398,6 +498,9 @@ static void drive(void *state, uint64_t timeout) {
         uv_run(&context->loop, UV_RUN_NOWAIT);
         return;
     }
+    // A nonblocking executor turn may already have queued a completion.
+    // Sleep only if the queued events cannot satisfy an awaiting operation.
+    if (has_ready_waiter(context)) return;
     if (timeout != UINT64_MAX) {
         uint64_t milliseconds = timeout / 1000000 + (timeout % 1000000 != 0);
         uv_update_time(&context->loop);
@@ -450,10 +553,7 @@ static int step_operation(PaperExternalOperation *external, int cancel, uintptr_
     Context *context = operation->context;
     if (!cancel && socket) {
         Event *event = context->event_head;
-        while (event && (event->source != socket->id ||
-               (event->kind != operation->expected && event->kind != EVENT_ERROR && event->kind != EVENT_END))) {
-            event = event->next;
-        }
+        while (event && !matches_waiter(event, operation)) event = event->next;
         if (!event) return 0;
         operation->result = *event;
         if (event->size) memcpy(operation->bytes, event->bytes, (size_t) event->size);
@@ -464,7 +564,10 @@ static int step_operation(PaperExternalOperation *external, int cancel, uintptr_
         if (cancel && operation->expected != EVENT_ACCEPT) close_socket(socket);
     }
     operation->socket = NULL;
-    if (context) context->pending--;
+    if (context) {
+        context->pending--;
+        if (!socket) context->closed_waiters--;
+    }
     if (cancel) release_operation(operation, 1);
     else *result = (uintptr_t) operation;
     return 1;
