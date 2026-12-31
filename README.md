@@ -30,6 +30,12 @@ function main(): void {
 
 Run the standalone example with `paper run examples/events.paper`. Build the regression fixture with `paper build tests/events.paper -O2 -o build/events-test` (use an `.exe` suffix on Windows), then run `node --test tests/events.test.mjs`.
 
+## Stream
+
+`@utils/uv-core/stream` provides an evented, byte-oriented `Stream` base. Transport adapters such as [`@network/uv/socket`](https://github.com/Paperclip-lang/network-uv) supply a `StreamWriter` and emit events on their executor. The stream inherits the emitter subscription methods and exposes `write`, `end`, `pause`, `resume` and `destroy`. Use `stream.writer()` to capture a write/control handle in a callback. Keep the stream itself with its event pump.
+
+`write(data)` returns `true` while a producer can continue. A return of `false` means the producer must stop and wait for `drain` or `error`. `writeStatus(data)` distinguishes accepted-but-backpressured writes (`0`) from rejected writes (negative status). `end(data?)` finishes the write side after queued bytes are sent. Stream events carry the same `Event` as the emitter.
+
 ## Prebuilt libraries
 
 The package includes the shared bridge and static archives under [`prebuilt/`](prebuilt). Choose `windows-x64` for LLVM-MinGW with UCRT or `linux-x64` for glibc 2.28 and newer.
@@ -38,7 +44,7 @@ For dynamic linking, copy `paper_uv_core.so` from the target directory to the ap
 
 ## Build and run
 
-Use Paper 0.5.0, Git, CMake 3.20 or newer, and a C11 toolchain. The first CMake build fetches the pinned libuv source. The bridge is named `paper_uv_core.so` on both platforms. On Windows the file is a DLL. The current Paper FFI resolves the bridge relative to the program's working directory.
+Use Paper 0.6.0 or newer, Git, CMake 3.20 or newer, and a C11 toolchain. The first CMake build fetches the pinned libuv source. The bridge is named `paper_uv_core.so` on both platforms. On Windows the file is a DLL. The current Paper FFI resolves the bridge relative to the program's working directory.
 
 The bridge links libuv statically. Applications load the shared bridge and its exported functions, so they need only one bridge for all packages sharing a context. Stage a locally built bridge and licenses with `cmake --install build --component bridge --prefix build/runtime`.
 

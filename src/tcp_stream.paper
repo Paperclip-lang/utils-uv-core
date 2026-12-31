@@ -1,0 +1,36 @@
+import { closeTcpHandle } from "./uv_core";
+import { StreamWriter } from "./stream";
+
+extern function openNative(context: i32, socket: i32): i32 from "./paper_uv_core.so" as "paper_uv_stream_open";
+extern function nativeStreamWriteBegin(context: i32, socket: i32, size: u64): i32 from "./paper_uv_core.so" as "paper_uv_stream_write_begin";
+extern function nativeStreamWriteByte(context: i32, socket: i32, byte: u8): void from "./paper_uv_core.so" as "paper_uv_stream_write_byte";
+extern function nativeStreamWriteSubmit(context: i32, socket: i32): i32 from "./paper_uv_core.so" as "paper_uv_stream_write_end";
+extern function endNative(context: i32, socket: i32): i32 from "./paper_uv_core.so" as "paper_uv_stream_end";
+extern function pauseNative(context: i32, socket: i32, paused: i32): i32 from "./paper_uv_core.so" as "paper_uv_stream_pause";
+
+export function openTcpStream(context: i32, socket: i32): i32 {
+    unsafe { return openNative(context, socket); }
+}
+
+function streamWrite(context: i32, socket: i32, data: u8[]): i32 {
+    unsafe {
+        const status = nativeStreamWriteBegin(context, socket, data.length as u64);
+        if (status < 0 || data.length == 0) return status;
+        for (let index: usize = 0; index < data.length; index++) nativeStreamWriteByte(context, socket, data[index]);
+        return nativeStreamWriteSubmit(context, socket);
+    }
+}
+
+export function tcpStreamWriter(context: i32, socket: i32): StreamWriter {
+    return new StreamWriter(
+        (data) => streamWrite(context, socket, data),
+        (action) => {
+            if (action == 1) return closeTcpHandle(context, socket);
+            unsafe {
+                if (action == 0) return endNative(context, socket);
+                if (action == 2) return pauseNative(context, socket, 1);
+                return pauseNative(context, socket, 0);
+            }
+        }
+    );
+}

@@ -28,6 +28,10 @@ export class UvAsyncEvent {
     }
 
     isEnd(): bool { return this.kind == 4; }
+    isData(): bool { return this.kind == 2; }
+    isDrain(): bool { return this.kind == 7; }
+    isFinish(): bool { return this.kind == 8; }
+    isClose(): bool { return this.kind == 9; }
 
     drop(): void {
         if (this.accepted > 0) closeTcpHandle(this.context, this.accepted);
@@ -67,6 +71,14 @@ export async function awaitWrite(context: i32, socket: i32, move bytes: u8[]): U
     const status = writeTcpBytes(context, socket, bytes);
     unsafe {
         const result = await externalTask(submit(context, socket, 3, status));
+        return takeEvent(context, result);
+    }
+}
+
+
+export async function awaitTcpStream(context: i32, socket: i32): UvAsyncEvent {
+    unsafe {
+        const result = await externalTask(submit(context, socket, 6, 0));
         return takeEvent(context, result);
     }
 }

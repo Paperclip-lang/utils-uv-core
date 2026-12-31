@@ -1,0 +1,44 @@
+import { EventEmitter } from "./events";
+
+export class StreamWriter {
+    private send: closure (u8[]) => i32;
+    private control: closure (i32) => i32;
+
+    constructor(move send: closure (u8[]) => i32, move control: closure (i32) => i32) {
+        this.send = move send;
+        this.control = move control;
+    }
+
+    write(data: u8[]): bool { return this.writeStatus(data) > 0; }
+
+    // Positive means ready for more, zero means wait for drain, negative means rejected.
+    writeStatus(data: u8[]): i32 { return this.send(data); }
+
+    end(): i32 { return this.control(0); }
+    end(data: u8[]): i32 {
+        const status = this.writeStatus(data);
+        if (status < 0) return status;
+        return this.end();
+    }
+    destroy(): i32 { return this.control(1); }
+    pause(): i32 { return this.control(2); }
+    resume(): i32 { return this.control(3); }
+}
+
+export class Stream extends EventEmitter {
+    private output: StreamWriter;
+
+    constructor(move output: StreamWriter) {
+        super();
+        this.output = move output;
+    }
+
+    writer(): StreamWriter { return copy this.output; }
+    write(data: u8[]): bool { return this.output.write(data); }
+    writeStatus(data: u8[]): i32 { return this.output.writeStatus(data); }
+    end(): i32 { return this.output.end(); }
+    end(data: u8[]): i32 { return this.output.end(data); }
+    destroy(): i32 { return this.output.destroy(); }
+    pause(): i32 { return this.output.pause(); }
+    resume(): i32 { return this.output.resume(); }
+}
