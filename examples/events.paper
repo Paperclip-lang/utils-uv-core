@@ -1,0 +1,16 @@
+import { bytes } from "std:bytes";
+import { Event, EventEmitter } from "../src/events";
+
+function main(): void {
+    const emitter = new EventEmitter();
+    const prefix = "received";
+    const dataListener = emitter.on("data", move (event: Event) => {
+        print(`${prefix}: ${bytes.toString(event.bytes)}`);
+    });
+    emitter.once("end", () => { print("stream ended"); });
+    emitter.emit("data", new Event(bytes.fromString("first"), 0));
+    emitter.emit("data", new Event(bytes.fromString("second"), 0));
+    emitter.off("data", dataListener);
+    emitter.emit("end");
+    emitter.emit("end");
+}

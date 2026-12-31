@@ -8,7 +8,8 @@
   "main": "./src/uv_core.paper",
   "exports": {
     ".": "./src/uv_core.paper",
-    "./async": "./src/async.paper"
+    "./async": "./src/async.paper",
+    "./events": "./src/events.paper"
   },
   "files": ["src", "native", "examples", "prebuilt", "CMakeLists.txt", "README.md", "LICENSE"],
   "engines": {

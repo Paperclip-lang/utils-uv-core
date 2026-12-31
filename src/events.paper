@@ -1,0 +1,138 @@
+export class Event {
+    bytes: u8[];
+    status: i32;
+
+    constructor() {
+        this.bytes = [];
+        this.status = 0;
+    }
+
+    constructor(move data: u8[], status: i32) {
+        this.bytes = move data;
+        this.status = status;
+    }
+}
+
+class Listener {
+    id: u64;
+    name: string;
+    single: bool;
+    active: bool;
+    callback: closure (Event) => void;
+
+    constructor(id: u64, name: string, single: bool, move callback: closure (Event) => void) {
+        this.id = id;
+        this.name = copy name;
+        this.single = single;
+        this.active = true;
+        this.callback = move callback;
+    }
+}
+
+export class EventEmitter {
+    private listeners: Listener[];
+    private nextId: u64;
+    private needsCompaction: bool;
+
+    constructor() {
+        this.listeners = [];
+        this.nextId = 0;
+        this.needsCompaction = false;
+    }
+
+    private add(name: string, single: bool, move callback: closure (Event) => void): u64 {
+        this.nextId++;
+        const id = this.nextId;
+        this.listeners.push(new Listener(id, name, single, move callback));
+        return id;
+    }
+
+    on(name: string, callback: () => void): u64 {
+        return this.add(name, false, (event) => callback());
+    }
+
+    on(name: string, callback: (Event) => void): u64 {
+        return this.add(name, false, (event) => callback(event));
+    }
+
+    on(name: string, move callback: closure (Event) => void): u64 {
+        return this.add(name, false, move callback);
+    }
+
+    once(name: string, callback: () => void): u64 {
+        return this.add(name, true, (event) => callback());
+    }
+
+    once(name: string, callback: (Event) => void): u64 {
+        return this.add(name, true, (event) => callback(event));
+    }
+
+    once(name: string, move callback: closure (Event) => void): u64 {
+        return this.add(name, true, move callback);
+    }
+
+    off(name: string, id: u64): bool {
+        for (let index: usize = 0; index < this.listeners.length; index++) {
+            if (this.listeners[index].id == id && this.listeners[index].name == name && this.listeners[index].active) {
+                this.deactivate(index);
+                this.compact();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    listenerCount(name: string): usize {
+        let count: usize = 0;
+        for (let index: usize = 0; index < this.listeners.length; index++) {
+            if (this.listeners[index].active && this.listeners[index].name == name) count++;
+        }
+        return count;
+    }
+
+    removeAllListeners(name: string): void {
+        for (let index: usize = 0; index < this.listeners.length; index++) {
+            if (this.listeners[index].active && this.listeners[index].name == name) this.deactivate(index);
+        }
+        this.compact();
+    }
+
+    removeAllListeners(): void {
+        for (let index: usize = 0; index < this.listeners.length; index++) {
+            if (this.listeners[index].active) this.deactivate(index);
+        }
+        this.compact();
+    }
+
+    private deactivate(index: usize): void {
+        this.listeners[index].active = false;
+        this.needsCompaction = true;
+    }
+
+    private compact(): void {
+        if (!this.needsCompaction) return;
+        const live: Listener[] = [];
+        for (let index: usize = 0; index < this.listeners.length; index++) {
+            if (this.listeners[index].active) live.push(copy this.listeners[index]);
+        }
+        this.listeners = move live;
+        this.needsCompaction = false;
+    }
+
+    emit(name: string): bool {
+        return this.emit(name, new Event());
+    }
+
+    emit(name: string, event: Event): bool {
+        let handled = false;
+        for (let index: usize = 0; index < this.listeners.length; index++) {
+            if (!this.listeners[index].active || this.listeners[index].name != name) continue;
+            handled = true;
+            if (this.listeners[index].single) this.deactivate(index);
+            const callback = this.listeners[index].callback;
+            callback(event);
+        }
+        this.compact();
+        return handled;
+    }
+}

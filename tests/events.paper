@@ -1,0 +1,38 @@
+import { Event, EventEmitter } from "../src/events";
+
+function printData(event: Event): void {
+    print(event.bytes[0]);
+    print(event.status);
+}
+
+function main(): void {
+    const emitter = new EventEmitter();
+    print(emitter.emit("empty"));
+
+    emitter.on("data", printData);
+    const removed = emitter.on("data", printData);
+    print(emitter.off("end", removed));
+    print(emitter.off("data", removed));
+    print(emitter.off("data", removed));
+    const one = emitter.once("data", () => { print("only once"); });
+    const label = "last";
+    emitter.on("data", move (event: Event) => { print(label); });
+    emitter.once("end", () => { print("end"); });
+    print(emitter.listenerCount("data"));
+
+    print(emitter.emit("data", new Event([7], 10)));
+    print(emitter.off("data", one));
+    print(emitter.emit("data", new Event([8], 20)));
+
+    emitter.removeAllListeners("data");
+    print(emitter.listenerCount("data"));
+    print(emitter.emit("data", new Event([9], 30)));
+    print(emitter.emit("end"));
+    print(emitter.emit("end"));
+
+    emitter.on("data", printData);
+    emitter.on("end", () => { print("unexpected"); });
+    emitter.removeAllListeners();
+    print(emitter.listenerCount("data"));
+    print(emitter.listenerCount("end"));
+}

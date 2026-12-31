@@ -2,6 +2,34 @@
 
 This package provides one libuv event loop that Paper modules can share. An application creates a `UvContext` and passes it to the modules using the loop. The bridge exposes TCP listeners and byte-oriented reads and writes. It builds against [libuv 1.53.0](https://github.com/libuv/libuv/releases/tag/v1.53.0).
 
+## EventEmitter
+
+Import `EventEmitter` and `Event` from `@utils/uv-core/events`. The emitter is implemented in Paper and can be used without creating a `UvContext`.
+
+```paper
+import { bytes } from "std:bytes";
+import { Event, EventEmitter } from "@utils/uv-core/events";
+
+function main(): void {
+    const emitter = new EventEmitter();
+    const subscription = emitter.on("data", (event: Event) => {
+        print(bytes.toString(event.bytes));
+    });
+    emitter.once("end", () => { print("done"); });
+
+    emitter.emit("data", new Event(bytes.fromString("hello"), 0));
+    emitter.off("data", subscription);
+    emitter.emit("end");
+}
+```
+
+- `on(name, callback)` and `once(name, callback)` return a subscription ID. Use `off(name, id)` on the same emitter to remove that specific registration. The same callback can be registered more than once.
+- `emit(name, event?)` calls synchronous listeners in registration order and returns whether it invoked any listeners. An unhandled `error` event returns `false`. A `once` subscription is deactivated before its callback runs.
+- `listenerCount(name)`, `removeAllListeners(name)` and `removeAllListeners()` inspect and manage active subscriptions.
+- Listeners can take an `Event` with `bytes` and `status`, or no arguments. Use an owned closure with `move` to capture a managed value. The emitter invokes callbacks on the calling thread. Call it from a libuv event adapter once it has awaited an operation.
+
+Run the standalone example with `paper run examples/events.paper`. Build the regression fixture with `paper build tests/events.paper -O2 -o build/events-test` (use an `.exe` suffix on Windows), then run `node --test tests/events.test.mjs`.
+
 ## Prebuilt libraries
 
 The package includes the shared bridge and static archives under [`prebuilt/`](prebuilt). Choose `windows-x64` for LLVM-MinGW with UCRT or `linux-x64` for glibc 2.28 and newer.
