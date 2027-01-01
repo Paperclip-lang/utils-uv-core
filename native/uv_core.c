@@ -2,6 +2,7 @@
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <stdio.h>
 #include <string.h>
 
 #include <uv.h>
@@ -24,9 +25,9 @@
 
 enum EventKind {
     EVENT_NONE, EVENT_ACCEPT, EVENT_DATA, EVENT_WRITTEN, EVENT_END, EVENT_ERROR,
-    EVENT_STREAM, EVENT_DRAIN, EVENT_FINISH, EVENT_CLOSE
+    EVENT_STREAM, EVENT_DRAIN, EVENT_FINISH, EVENT_CLOSE, EVENT_CONNECT
 };
-enum SocketState { IDLE, LISTENER, READING, STAGING, WRITING, TERMINAL };
+enum SocketState { IDLE, LISTENER, READING, STAGING, WRITING, TERMINAL, CONNECTING };
 
 typedef struct Context Context;
 typedef struct Socket Socket;
@@ -70,6 +71,7 @@ struct Socket {
     Socket *next;
     Event event;
     Operation *waiter;
+    uv_getaddrinfo_t *lookup;
     StreamState *stream;
     int32_t listener;
     int32_t id;
@@ -211,6 +213,7 @@ static void on_close(uv_handle_t *handle) {
 }
 
 static void close_socket(Socket *socket) {
+    if (socket->lookup) uv_cancel((uv_req_t *) socket->lookup);
     if (socket->state == LISTENER) {
         for (Socket *client = socket->context->sockets; client; client = client->next) {
             if (client->listener == socket->id && client->event.kind == EVENT_ACCEPT) close_socket(client);
@@ -623,6 +626,11 @@ UV_CORE_API int32_t paper_uv_stream_end(int32_t id, int32_t handle) {
     return status < 0 ? stream_error(socket, status) : 0;
 }
 
+UV_CORE_API int32_t paper_uv_stream_ending(int32_t id, int32_t handle) {
+    Socket *socket = find_socket(find_context(id), handle);
+    return !socket || !socket->stream || socket->stream->ending;
+}
+
 static int start_stream_read(Socket *socket) {
     if (socket->stream->paused || socket->state != IDLE || socket->event.kind) return 0;
     return start_read(socket);
@@ -643,6 +651,85 @@ UV_CORE_API int32_t paper_uv_stream_pause(int32_t id, int32_t handle, int32_t pa
     }
     return 0;
 }
+
+typedef struct {
+    uv_getaddrinfo_t lookup;
+    uv_connect_t connect;
+    Context *context;
+    int32_t handle;
+} TcpConnect;
+
+static void on_tcp_connect(uv_connect_t *request, int status) {
+    TcpConnect *connect = request->data;
+    Socket *socket = find_socket(connect->context, connect->handle);
+    if (socket) {
+        socket->state = status < 0 ? TERMINAL : IDLE;
+        tcp_event(socket, status < 0 ? EVENT_ERROR : EVENT_CONNECT, status, 0);
+    }
+    free(connect);
+}
+
+static void on_tcp_lookup(uv_getaddrinfo_t *request, int status, struct addrinfo *addresses) {
+    TcpConnect *connect = request->data;
+    Socket *socket = find_socket(connect->context, connect->handle);
+    if (socket) socket->lookup = NULL;
+    if (socket && status == 0) {
+        const struct addrinfo *chosen = NULL;
+        for (const struct addrinfo *entry = addresses; entry; entry = entry->ai_next) {
+            if (entry->ai_family == AF_INET) {
+                chosen = entry;
+                break;
+            }
+            if (!chosen && entry->ai_family == AF_INET6) chosen = entry;
+        }
+        status = chosen ? uv_tcp_connect(&connect->connect, &socket->tcp, chosen->ai_addr, on_tcp_connect) :
+                          UV_EAFNOSUPPORT;
+    }
+    if (addresses) uv_freeaddrinfo(addresses);
+    if (!socket || status < 0) {
+        if (socket) tcp_event(socket, EVENT_ERROR, status, 0);
+        free(connect);
+    }
+}
+
+UV_CORE_API int32_t paper_uv_tcp_connect(int32_t id, uint16_t port) {
+    Context *context = find_context(id);
+    if (!context || !context->listen_host_length || !port) return UV_EINVAL;
+    context->listen_host[context->listen_host_length] = '\0';
+    if (context->socket_count >= SOCKET_LIMIT) return UV_ENOSPC;
+    TcpConnect *connect = calloc(1, sizeof(*connect));
+    if (!connect) return UV_ENOMEM;
+    Socket *socket = NULL;
+    int status = new_socket(context, &socket);
+    if (status < 0) {
+        free(connect);
+        return status;
+    }
+    socket->state = CONNECTING;
+    connect->context = context;
+    connect->handle = socket->id;
+    connect->lookup.data = connect;
+    connect->connect.data = connect;
+    struct addrinfo hints = {0};
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    char service[6];
+    snprintf(service, sizeof(service), "%u", (unsigned) port);
+    status = uv_getaddrinfo(&context->loop, &connect->lookup, on_tcp_lookup, context->listen_host, service, &hints);
+    if (status < 0) {
+        close_socket(socket);
+        free(connect);
+        return status;
+    }
+    socket->lookup = &connect->lookup;
+    return socket->id;
+}
+
+static _Thread_local uint32_t random_word;
+UV_CORE_API int32_t paper_uv_random_fill(void) {
+    return uv_random(NULL, NULL, &random_word, sizeof(random_word), 0, NULL);
+}
+UV_CORE_API uint32_t paper_uv_random_value(void) { return random_word; }
 
 static void deadline_reached(uv_timer_t *timer) { (void) timer; }
 static void wake_received(uv_async_t *wake) { (void) wake; }
@@ -709,7 +796,7 @@ static int initialize_driver(Context *context) {
 static void release_operation(Operation *operation, int abandoned) {
     Context *context = operation->context;
     if (context) {
-        if (abandoned && operation->result.kind == EVENT_ACCEPT && !context->closing) {
+        if (abandoned && (operation->result.kind == EVENT_ACCEPT || operation->result.kind == EVENT_CONNECT) && !context->closing) {
             Socket *client = find_socket(context, operation->result.handle);
             if (client) close_socket(client);
         }
@@ -736,7 +823,8 @@ static int step_operation(PaperExternalOperation *external, int cancel, uintptr_
     }
     if (socket) {
         socket->waiter = NULL;
-        if (cancel && operation->expected != EVENT_ACCEPT) close_socket(socket);
+        if ((cancel && operation->expected != EVENT_ACCEPT) ||
+            (operation->expected == EVENT_CONNECT && operation->result.status < 0)) close_socket(socket);
     }
     operation->socket = NULL;
     if (context) {
@@ -768,15 +856,17 @@ UV_CORE_API uintptr_t paper_uv_submit(int32_t id, int32_t handle, int32_t kind, 
         if (!socket) status = UV_EBADF;
         else if (socket->waiter) status = UV_EBUSY;
         else if ((kind == EVENT_ACCEPT && socket->state != LISTENER) ||
-                 (kind == EVENT_WRITTEN && socket->state != WRITING)) status = UV_EINVAL;
+                 (kind == EVENT_WRITTEN && socket->state != WRITING) ||
+                 (kind == EVENT_CONNECT && socket->state != CONNECTING)) status = UV_EINVAL;
         else if ((kind == EVENT_STREAM) != (socket->stream != NULL)) status = UV_EINVAL;
         else if (kind != EVENT_ACCEPT && kind != EVENT_DATA && kind != EVENT_WRITTEN &&
-                 kind != EVENT_STREAM) status = UV_EINVAL;
+                 kind != EVENT_STREAM && kind != EVENT_CONNECT) status = UV_EINVAL;
         else status = initialize_driver(context);
         if (status == 0 && kind == EVENT_DATA) status = paper_uv_tcp_read(id, handle);
         if (status == 0 && kind == EVENT_STREAM) status = start_stream_read(socket);
     }
     if (status < 0) {
+        if (kind == EVENT_CONNECT && socket && socket->state == CONNECTING && !socket->waiter) close_socket(socket);
         if (submitted_write && socket && !socket->waiter && socket->state == WRITING) close_socket(socket);
         operation->result.kind = EVENT_ERROR;
         operation->result.status = status;

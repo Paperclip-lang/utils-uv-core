@@ -125,3 +125,35 @@ export class UvContext {
         return closeTcpHandle(this.id, handle);
     }
 }
+
+
+extern function nativeConnectTcp(id: i32, port: u16): i32 from "./paper_uv_core.so" as "paper_uv_tcp_connect";
+extern function nativeRandomFill(): i32 from "./paper_uv_core.so" as "paper_uv_random_fill";
+extern function nativeRandomValue(): u32 from "./paper_uv_core.so" as "paper_uv_random_value";
+
+export function beginTcpConnect(context: i32, host: string, port: u16): i32 {
+    unsafe {
+        const started = nativeHostStart(context);
+        if (started < 0) return started;
+        for (let index: usize = 0; index < host.length; index++) {
+            const status = nativeHostByte(context, host[index]);
+            if (status < 0) return status;
+        }
+        return nativeConnectTcp(context, port);
+    }
+}
+
+export function randomBytes(length: usize): u8[] {
+    const output: u8[] = [];
+    unsafe {
+        while (output.length < length) {
+            if (nativeRandomFill() < 0) return [];
+            let word = nativeRandomValue();
+            for (let tail: usize = 0; tail < 4 && output.length < length; tail++) {
+                output.push((word % 256) as u8);
+                word /= 256;
+            }
+        }
+    }
+    return move output;
+}
