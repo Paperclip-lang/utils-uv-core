@@ -1,7 +1,7 @@
 {
   "manifestVersion": 1,
   "name": "@utils/uv-core",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "license": "Apache-2.0",
   "description": "A shared libuv event loop and TCP bridge for Paper.",
   "repository": "https://github.com/Paperclip-lang/utils-uv-core",
@@ -15,6 +15,6 @@
   },
   "files": ["src", "native", "examples", "prebuilt", "CMakeLists.txt", "README.md", "LICENSE"],
   "engines": {
-    "paper": ">=0.6.0 <0.9.0"
+    "paper": ">=0.6.0 <0.12.0"
   }
 }
