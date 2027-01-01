@@ -34,3 +34,10 @@ export function tcpStreamWriter(context: i32, socket: i32): StreamWriter {
         }
     );
 }
+
+
+extern function nativeStreamEnding(context: i32, socket: i32): i32 from "./paper_uv_core.so" as "paper_uv_stream_ending";
+
+export function tcpStreamEnding(context: i32, socket: i32): bool {
+    unsafe { return nativeStreamEnding(context, socket) != 0; }
+}
